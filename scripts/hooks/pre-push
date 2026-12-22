@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Local pre-push tripwire. Activate once per clone:
+#   bash scripts/setup-hooks.sh
+# Blocks direct pushes to main/master (including deleting them) and
+# non-fast-forward (force) pushes to any branch. Tag pushes are allowed —
+# releases are tag-triggered. PR merges on GitHub are unaffected.
+# This is a guardrail, not enforcement: `git push --no-verify` bypasses it,
+# deliberately and visibly, for a genuine emergency only.
+set -euo pipefail
+
+ZERO="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master)
+      echo "pre-push: BLOCKED - direct push to ${remote_ref#refs/heads/} is forbidden." >&2
+      echo "pre-push: push a branch and open a PR instead." >&2
+      exit 1
+      ;;
+    refs/heads/*)
+      if [ "$remote_sha" != "$ZERO" ] && [ "$local_sha" != "$ZERO" ]; then
+        if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+          echo "pre-push: BLOCKED - non-fast-forward push to ${remote_ref#refs/heads/} (force push) is forbidden." >&2
+          exit 1
+        fi
+      fi
+      ;;
+  esac
+done
+
+exit 0
